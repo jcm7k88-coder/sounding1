@@ -1,0 +1,77 @@
+name: Nashville Sounding Screenshot
+
+on:
+  schedule:
+    - cron: '15 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Playwright
+        run: |
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      - name: Capture sounding
+        run: |
+          node <<'EOF'
+          const { chromium } = require('playwright');
+
+          (async () => {
+            const browser = await chromium.launch({
+              headless: true
+            });
+
+            const page = await browser.newPage({
+              viewport: { width: 1920, height: 1600 },
+              deviceScaleFactor: 2
+            });
+
+            await page.goto(
+              'https://www.weather.gov/ohx/ohxsounding',
+              { waitUntil: 'domcontentloaded', timeout: 120000 }
+            );
+
+            const image = page.locator(
+              'img[alt*="Nashville"][alt*="Sounding"]'
+            ).first();
+
+            await image.waitFor({ state: 'visible', timeout: 120000 });
+            await image.scrollIntoViewIfNeeded();
+
+            await page.waitForFunction(() => {
+              const img = [...document.images].find(
+                i => i.alt.includes('Nashville') &&
+                     i.alt.includes('Sounding')
+              );
+              return img && img.complete && img.naturalWidth > 0;
+            }, null, { timeout: 120000 });
+
+            await image.screenshot({
+              path: 'bna-sounding.png',
+              timeout: 60000
+            });
+
+            await browser.close();
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Save screenshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bna-sounding.png
+          git diff --cached --quiet || git commit -m "Update Nashville sounding"
+          git push
